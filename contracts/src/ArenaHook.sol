@@ -1,10 +1,19 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.26;
 
+import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {Hooks} from "@uniswap/v4-core/src/libraries/Hooks.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
+import {BalanceDelta, BalanceDeltaLibrary} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {BeforeSwapDelta, BeforeSwapDeltaLibrary} from "@uniswap/v4-core/src/types/BeforeSwapDelta.sol";
+import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {ArenaTypes} from "./libraries/ArenaTypes.sol";
+
+using BalanceDeltaLibrary for BalanceDelta;
+using PoolIdLibrary for PoolKey;
 
 abstract contract ArenaHookScoringBase {
     IPoolManager public immutable poolManager;
@@ -16,13 +25,14 @@ abstract contract ArenaHookScoringBase {
     function getHookPermissions() public pure virtual returns (Hooks.Permissions memory);
 }
 
-contract ArenaHook is ArenaHookScoringBase {
+contract ArenaHook is ArenaHookScoringBase, IHooks {
     uint24 public constant BASE_FEE = 3000;
     uint24 public constant LEADER_FEE = 1000;
 
     mapping(PoolId => ArenaTypes.ArenaState) internal arenaStates;
 
     error InvalidFaction();
+    error HookNotImplemented();
     error ZeroAmount();
 
     event SwapPowerUpdated(
@@ -51,6 +61,113 @@ contract ArenaHook is ArenaHookScoringBase {
             afterAddLiquidityReturnDelta: false,
             afterRemoveLiquidityReturnDelta: false
         });
+    }
+
+    function beforeInitialize(address, PoolKey calldata, uint160) external pure override returns (bytes4) {
+        revert HookNotImplemented();
+    }
+
+    function afterInitialize(address, PoolKey calldata, uint160, int24) external pure override returns (bytes4) {
+        revert HookNotImplemented();
+    }
+
+    function beforeAddLiquidity(address, PoolKey calldata, ModifyLiquidityParams calldata, bytes calldata)
+        external
+        pure
+        override
+        returns (bytes4)
+    {
+        revert HookNotImplemented();
+    }
+
+    function afterAddLiquidity(
+        address,
+        PoolKey calldata key,
+        ModifyLiquidityParams calldata,
+        BalanceDelta delta,
+        BalanceDelta,
+        bytes calldata
+    ) external override returns (bytes4, BalanceDelta) {
+        (uint128 bullAmount, uint128 bearAmount) = _positiveDeltaAmounts(delta);
+
+        if (bullAmount > 0 || bearAmount > 0) {
+            _recordLpControl(key.toId(), bullAmount, bearAmount);
+        }
+
+        return (IHooks.afterAddLiquidity.selector, BalanceDeltaLibrary.ZERO_DELTA);
+    }
+
+    function beforeRemoveLiquidity(address, PoolKey calldata, ModifyLiquidityParams calldata, bytes calldata)
+        external
+        pure
+        override
+        returns (bytes4)
+    {
+        revert HookNotImplemented();
+    }
+
+    function afterRemoveLiquidity(
+        address,
+        PoolKey calldata key,
+        ModifyLiquidityParams calldata,
+        BalanceDelta delta,
+        BalanceDelta,
+        bytes calldata
+    ) external override returns (bytes4, BalanceDelta) {
+        (uint128 bullAmount, uint128 bearAmount) = _positiveDeltaAmounts(delta);
+
+        if (bullAmount > 0 || bearAmount > 0) {
+            _recordLpControl(key.toId(), bullAmount, bearAmount);
+        }
+
+        return (IHooks.afterRemoveLiquidity.selector, BalanceDeltaLibrary.ZERO_DELTA);
+    }
+
+    function beforeSwap(address, PoolKey calldata key, SwapParams calldata params, bytes calldata)
+        external
+        view
+        override
+        returns (bytes4, BeforeSwapDelta, uint24)
+    {
+        bool buyBull = _isBuyingToken0(params);
+        uint24 fee = getCurrentFeeForDirection(key.toId(), buyBull);
+
+        return (IHooks.beforeSwap.selector, BeforeSwapDeltaLibrary.ZERO_DELTA, fee | LPFeeLibrary.OVERRIDE_FEE_FLAG);
+    }
+
+    function afterSwap(address, PoolKey calldata key, SwapParams calldata, BalanceDelta delta, bytes calldata)
+        external
+        override
+        returns (bytes4, int128)
+    {
+        int128 amount0 = delta.amount0();
+        int128 amount1 = delta.amount1();
+
+        if (amount0 > 0) {
+            _recordSwapPower(key.toId(), ArenaTypes.Faction.Bull, uint128(amount0));
+        } else if (amount1 > 0) {
+            _recordSwapPower(key.toId(), ArenaTypes.Faction.Bear, uint128(amount1));
+        }
+
+        return (IHooks.afterSwap.selector, 0);
+    }
+
+    function beforeDonate(address, PoolKey calldata, uint256, uint256, bytes calldata)
+        external
+        pure
+        override
+        returns (bytes4)
+    {
+        revert HookNotImplemented();
+    }
+
+    function afterDonate(address, PoolKey calldata, uint256, uint256, bytes calldata)
+        external
+        pure
+        override
+        returns (bytes4)
+    {
+        revert HookNotImplemented();
     }
 
     function getArenaState(PoolId poolId) external view returns (ArenaTypes.ArenaState memory) {
@@ -113,5 +230,17 @@ contract ArenaHook is ArenaHookScoringBase {
         (uint256 bullScore, uint256 bearScore) = getScores(poolId);
 
         emit LpControlUpdated(poolId, bullAmount, bearAmount, bullScore, bearScore);
+    }
+
+    function _isBuyingToken0(SwapParams calldata params) internal pure returns (bool) {
+        return params.zeroForOne == false;
+    }
+
+    function _positiveDeltaAmounts(BalanceDelta delta) internal pure returns (uint128 bullAmount, uint128 bearAmount) {
+        int128 amount0 = delta.amount0();
+        int128 amount1 = delta.amount1();
+
+        if (amount0 > 0) bullAmount = uint128(amount0);
+        if (amount1 > 0) bearAmount = uint128(amount1);
     }
 }
