@@ -124,6 +124,44 @@ contract ArenaHookTest is Test {
         assertEq(bearScore, 7 ether);
     }
 
+    function testAfterAddLiquidityNoPositiveDeltasReturnsSelectorAndDoesNotRevert() public {
+        PoolKey memory key = _poolKey();
+
+        (bytes4 selector, BalanceDelta hookDelta) = hook.afterAddLiquidity(
+            address(this),
+            key,
+            _modifyLiquidityParams(),
+            toBalanceDelta(0, -4 ether),
+            BalanceDeltaLibrary.ZERO_DELTA,
+            ""
+        );
+
+        (uint256 bullScore, uint256 bearScore) = hook.getScores(key.toId());
+        assertEq(selector, IHooks.afterAddLiquidity.selector);
+        assertEq(BalanceDelta.unwrap(hookDelta), BalanceDelta.unwrap(BalanceDeltaLibrary.ZERO_DELTA));
+        assertEq(bullScore, 0);
+        assertEq(bearScore, 0);
+    }
+
+    function testAfterRemoveLiquidityRecordsPositiveAmountsAndReturnsZeroHookDelta() public {
+        PoolKey memory key = _poolKey();
+
+        (bytes4 selector, BalanceDelta hookDelta) = hook.afterRemoveLiquidity(
+            address(this),
+            key,
+            _modifyLiquidityParams(),
+            toBalanceDelta(6 ether, 8 ether),
+            BalanceDeltaLibrary.ZERO_DELTA,
+            ""
+        );
+
+        (uint256 bullScore, uint256 bearScore) = hook.getScores(key.toId());
+        assertEq(selector, IHooks.afterRemoveLiquidity.selector);
+        assertEq(BalanceDelta.unwrap(hookDelta), BalanceDelta.unwrap(BalanceDeltaLibrary.ZERO_DELTA));
+        assertEq(bullScore, 6 ether);
+        assertEq(bearScore, 8 ether);
+    }
+
     function testAfterRemoveLiquidityNoPositiveDeltasReturnsSelectorAndDoesNotRevert() public {
         PoolKey memory key = _poolKey();
 
@@ -147,6 +185,36 @@ contract ArenaHookTest is Test {
         vm.expectRevert(ArenaHook.HookNotImplemented.selector);
 
         hook.beforeInitialize(address(this), _poolKey(), 1);
+    }
+
+    function testAfterInitializeRevertsWithHookNotImplemented() public {
+        vm.expectRevert(ArenaHook.HookNotImplemented.selector);
+
+        hook.afterInitialize(address(this), _poolKey(), 1, 0);
+    }
+
+    function testBeforeAddLiquidityRevertsWithHookNotImplemented() public {
+        vm.expectRevert(ArenaHook.HookNotImplemented.selector);
+
+        hook.beforeAddLiquidity(address(this), _poolKey(), _modifyLiquidityParams(), "");
+    }
+
+    function testBeforeRemoveLiquidityRevertsWithHookNotImplemented() public {
+        vm.expectRevert(ArenaHook.HookNotImplemented.selector);
+
+        hook.beforeRemoveLiquidity(address(this), _poolKey(), _modifyLiquidityParams(), "");
+    }
+
+    function testBeforeDonateRevertsWithHookNotImplemented() public {
+        vm.expectRevert(ArenaHook.HookNotImplemented.selector);
+
+        hook.beforeDonate(address(this), _poolKey(), 1, 2, "");
+    }
+
+    function testAfterDonateRevertsWithHookNotImplemented() public {
+        vm.expectRevert(ArenaHook.HookNotImplemented.selector);
+
+        hook.afterDonate(address(this), _poolKey(), 1, 2, "");
     }
 
     function testSwapPowerUpdatesLeader() public {
