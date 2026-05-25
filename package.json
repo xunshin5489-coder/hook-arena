@@ -1,0 +1,14 @@
+{
+  "name": "hook-arena",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "test:contracts": "forge test",
+    "build:contracts": "forge build",
+    "frontend:install": "npm --prefix frontend install",
+    "frontend:dev": "npm --prefix frontend run dev",
+    "frontend:build": "npm --prefix frontend run build",
+    "check": "npm run build:contracts && npm run test:contracts && npm run frontend:build"
+  },
+  "devDependencies": {}
+}
