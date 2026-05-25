@@ -28,6 +28,7 @@ contract ArenaHookHarness is ArenaHook {
 }
 
 contract ArenaHookTest is Test {
+    // Task 5 deployment must mine/deploy this hook at the 0x05c0 suffix and create a dynamic-fee pool.
     address constant VALID_HOOK_ADDRESS = address(uint160(0x05c0));
 
     ArenaHookHarness hook;
@@ -163,15 +164,68 @@ contract ArenaHookTest is Test {
         assertEq(bearScore, 0);
     }
 
-    function testAfterRemoveLiquidityPositiveAmountsDoesNotIncreaseLpControl() public {
+    function testAfterAddLiquidityRevertsWhenCallerIsNotPoolManager() public {
+        vm.expectRevert(ArenaHook.NotPoolManager.selector);
+
+        hook.afterAddLiquidity(
+            address(this),
+            _poolKey(),
+            _modifyLiquidityParams(),
+            toBalanceDelta(-5 ether, -7 ether),
+            BalanceDeltaLibrary.ZERO_DELTA,
+            ""
+        );
+    }
+
+    function testAfterRemoveLiquidityPositivePrincipalReducesLpControl() public {
         PoolKey memory key = _poolKey();
+
+        vm.prank(address(manager));
+        hook.afterAddLiquidity(
+            address(this),
+            key,
+            _modifyLiquidityParams(),
+            toBalanceDelta(-10 ether, -12 ether),
+            BalanceDeltaLibrary.ZERO_DELTA,
+            ""
+        );
 
         vm.prank(address(manager));
         (bytes4 selector, BalanceDelta hookDelta) = hook.afterRemoveLiquidity(
             address(this),
             key,
             _modifyLiquidityParams(),
-            toBalanceDelta(6 ether, 8 ether),
+            toBalanceDelta(4 ether, 5 ether),
+            toBalanceDelta(1 ether, 2 ether),
+            ""
+        );
+
+        (uint256 bullScore, uint256 bearScore) = hook.getScores(key.toId());
+        assertEq(selector, IHooks.afterRemoveLiquidity.selector);
+        assertEq(BalanceDelta.unwrap(hookDelta), BalanceDelta.unwrap(BalanceDeltaLibrary.ZERO_DELTA));
+        assertEq(bullScore, 7 ether);
+        assertEq(bearScore, 9 ether);
+    }
+
+    function testAfterRemoveLiquidityCapsReductionAtZero() public {
+        PoolKey memory key = _poolKey();
+
+        vm.prank(address(manager));
+        hook.afterAddLiquidity(
+            address(this),
+            key,
+            _modifyLiquidityParams(),
+            toBalanceDelta(-2 ether, -3 ether),
+            BalanceDeltaLibrary.ZERO_DELTA,
+            ""
+        );
+
+        vm.prank(address(manager));
+        (bytes4 selector, BalanceDelta hookDelta) = hook.afterRemoveLiquidity(
+            address(this),
+            key,
+            _modifyLiquidityParams(),
+            toBalanceDelta(10 ether, 10 ether),
             BalanceDeltaLibrary.ZERO_DELTA,
             ""
         );
@@ -181,6 +235,36 @@ contract ArenaHookTest is Test {
         assertEq(BalanceDelta.unwrap(hookDelta), BalanceDelta.unwrap(BalanceDeltaLibrary.ZERO_DELTA));
         assertEq(bullScore, 0);
         assertEq(bearScore, 0);
+    }
+
+    function testAfterRemoveLiquidityFeesOnlyDoesNotReduceLpControl() public {
+        PoolKey memory key = _poolKey();
+
+        vm.prank(address(manager));
+        hook.afterAddLiquidity(
+            address(this),
+            key,
+            _modifyLiquidityParams(),
+            toBalanceDelta(-4 ether, -6 ether),
+            BalanceDeltaLibrary.ZERO_DELTA,
+            ""
+        );
+
+        vm.prank(address(manager));
+        (bytes4 selector, BalanceDelta hookDelta) = hook.afterRemoveLiquidity(
+            address(this),
+            key,
+            _modifyLiquidityParams(),
+            toBalanceDelta(1 ether, 2 ether),
+            toBalanceDelta(1 ether, 2 ether),
+            ""
+        );
+
+        (uint256 bullScore, uint256 bearScore) = hook.getScores(key.toId());
+        assertEq(selector, IHooks.afterRemoveLiquidity.selector);
+        assertEq(BalanceDelta.unwrap(hookDelta), BalanceDelta.unwrap(BalanceDeltaLibrary.ZERO_DELTA));
+        assertEq(bullScore, 4 ether);
+        assertEq(bearScore, 6 ether);
     }
 
     function testAfterRemoveLiquidityNoPositiveDeltasReturnsSelectorAndDoesNotRevert() public {
@@ -201,6 +285,19 @@ contract ArenaHookTest is Test {
         assertEq(BalanceDelta.unwrap(hookDelta), BalanceDelta.unwrap(BalanceDeltaLibrary.ZERO_DELTA));
         assertEq(bullScore, 0);
         assertEq(bearScore, 0);
+    }
+
+    function testAfterRemoveLiquidityRevertsWhenCallerIsNotPoolManager() public {
+        vm.expectRevert(ArenaHook.NotPoolManager.selector);
+
+        hook.afterRemoveLiquidity(
+            address(this),
+            _poolKey(),
+            _modifyLiquidityParams(),
+            toBalanceDelta(5 ether, 7 ether),
+            BalanceDeltaLibrary.ZERO_DELTA,
+            ""
+        );
     }
 
     function testBeforeInitializeRevertsWithHookNotImplemented() public {
@@ -359,7 +456,7 @@ contract ArenaHookTest is Test {
         return PoolKey({
             currency0: Currency.wrap(address(0x1000)),
             currency1: Currency.wrap(address(0x2000)),
-            fee: 3000,
+            fee: LPFeeLibrary.DYNAMIC_FEE_FLAG,
             tickSpacing: 60,
             hooks: IHooks(address(hook))
         });

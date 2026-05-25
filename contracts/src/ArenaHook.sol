@@ -130,12 +130,18 @@ contract ArenaHook is ArenaHookScoringBase, IHooks {
 
     function afterRemoveLiquidity(
         address,
-        PoolKey calldata,
+        PoolKey calldata key,
         ModifyLiquidityParams calldata,
-        BalanceDelta,
-        BalanceDelta,
+        BalanceDelta delta,
+        BalanceDelta feesAccrued,
         bytes calldata
-    ) external view override onlyPoolManager returns (bytes4, BalanceDelta) {
+    ) external override onlyPoolManager returns (bytes4, BalanceDelta) {
+        (uint128 bullAmount, uint128 bearAmount) = _removedPrincipalAmounts(delta, feesAccrued);
+
+        if (bullAmount > 0 || bearAmount > 0) {
+            _reduceLpControl(key.toId(), bullAmount, bearAmount);
+        }
+
         return (IHooks.afterRemoveLiquidity.selector, BalanceDeltaLibrary.ZERO_DELTA);
     }
 
@@ -252,6 +258,18 @@ contract ArenaHook is ArenaHookScoringBase, IHooks {
         emit LpControlUpdated(poolId, bullAmount, bearAmount, bullScore, bearScore);
     }
 
+    function _reduceLpControl(PoolId poolId, uint256 bullAmount, uint256 bearAmount) internal {
+        ArenaTypes.ArenaState storage state = arenaStates[poolId];
+
+        state.bullLpControl = bullAmount > state.bullLpControl ? 0 : state.bullLpControl - bullAmount;
+        state.bearLpControl = bearAmount > state.bearLpControl ? 0 : state.bearLpControl - bearAmount;
+        state.lastUpdated = block.timestamp;
+
+        (uint256 bullScore, uint256 bearScore) = getScores(poolId);
+
+        emit LpControlUpdated(poolId, bullAmount, bearAmount, bullScore, bearScore);
+    }
+
     function _isBuyingToken0(SwapParams calldata params) internal pure returns (bool) {
         return params.zeroForOne == false;
     }
@@ -264,11 +282,38 @@ contract ArenaHook is ArenaHookScoringBase, IHooks {
         if (amount1 < 0) bearAmount = _absoluteNegativeAmount(amount1);
     }
 
+    function _removedPrincipalAmounts(BalanceDelta delta, BalanceDelta feesAccrued)
+        internal
+        pure
+        returns (uint128 bullAmount, uint128 bearAmount)
+    {
+        bullAmount = _positivePrincipalAmount(delta.amount0(), feesAccrued.amount0());
+        bearAmount = _positivePrincipalAmount(delta.amount1(), feesAccrued.amount1());
+    }
+
+    function _positivePrincipalAmount(int128 deltaAmount, int128 feeAmount) internal pure returns (uint128) {
+        int256 principalAmount = int256(deltaAmount);
+
+        if (feeAmount > 0) {
+            principalAmount -= int256(feeAmount);
+        }
+
+        if (principalAmount <= 0) return 0;
+
+        return _toUint128(principalAmount);
+    }
+
     function _positiveAmount(int128 amount) internal pure returns (uint128) {
-        return uint128(uint256(int256(amount)));
+        return _toUint128(int256(amount));
     }
 
     function _absoluteNegativeAmount(int128 amount) internal pure returns (uint128) {
-        return uint128(uint256(-int256(amount)));
+        return _toUint128(-int256(amount));
+    }
+
+    function _toUint128(int256 amount) internal pure returns (uint128 result) {
+        assembly ("memory-safe") {
+            result := amount
+        }
     }
 }
