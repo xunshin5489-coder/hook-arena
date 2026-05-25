@@ -6,7 +6,7 @@ import {Hooks} from "@uniswap/v4-core/src/libraries/Hooks.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {ArenaTypes} from "./libraries/ArenaTypes.sol";
 
-abstract contract BaseHook {
+abstract contract ArenaHookScoringBase {
     IPoolManager public immutable poolManager;
 
     constructor(IPoolManager manager) {
@@ -16,16 +16,23 @@ abstract contract BaseHook {
     function getHookPermissions() public pure virtual returns (Hooks.Permissions memory);
 }
 
-contract ArenaHook is BaseHook {
+contract ArenaHook is ArenaHookScoringBase {
     uint24 public constant BASE_FEE = 3000;
     uint24 public constant LEADER_FEE = 1000;
 
     mapping(PoolId => ArenaTypes.ArenaState) internal arenaStates;
 
-    event SwapPowerUpdated(PoolId indexed poolId, ArenaTypes.Faction indexed faction, uint256 amount);
-    event LpControlUpdated(PoolId indexed poolId, uint256 bullAmount, uint256 bearAmount);
+    error InvalidFaction();
+    error ZeroAmount();
 
-    constructor(IPoolManager manager) BaseHook(manager) {}
+    event SwapPowerUpdated(
+        PoolId indexed poolId, ArenaTypes.Faction indexed faction, uint256 amount, uint256 bullScore, uint256 bearScore
+    );
+    event LpControlUpdated(
+        PoolId indexed poolId, uint256 bullAmount, uint256 bearAmount, uint256 bullScore, uint256 bearScore
+    );
+
+    constructor(IPoolManager manager) ArenaHookScoringBase(manager) {}
 
     function getHookPermissions() public pure override returns (Hooks.Permissions memory) {
         return Hooks.Permissions({
@@ -76,26 +83,35 @@ contract ArenaHook is BaseHook {
     }
 
     function _recordSwapPower(PoolId poolId, ArenaTypes.Faction faction, uint256 amount) internal {
+        if (faction == ArenaTypes.Faction.None) revert InvalidFaction();
+        if (amount == 0) revert ZeroAmount();
+
         ArenaTypes.ArenaState storage state = arenaStates[poolId];
 
         if (faction == ArenaTypes.Faction.Bull) {
             state.bullSwapPower += amount;
-        } else if (faction == ArenaTypes.Faction.Bear) {
+        } else {
             state.bearSwapPower += amount;
         }
 
         state.lastUpdated = block.timestamp;
 
-        emit SwapPowerUpdated(poolId, faction, amount);
+        (uint256 bullScore, uint256 bearScore) = getScores(poolId);
+
+        emit SwapPowerUpdated(poolId, faction, amount, bullScore, bearScore);
     }
 
     function _recordLpControl(PoolId poolId, uint256 bullAmount, uint256 bearAmount) internal {
+        if (bullAmount == 0 && bearAmount == 0) revert ZeroAmount();
+
         ArenaTypes.ArenaState storage state = arenaStates[poolId];
 
         state.bullLpControl += bullAmount;
         state.bearLpControl += bearAmount;
         state.lastUpdated = block.timestamp;
 
-        emit LpControlUpdated(poolId, bullAmount, bearAmount);
+        (uint256 bullScore, uint256 bearScore) = getScores(poolId);
+
+        emit LpControlUpdated(poolId, bullAmount, bearAmount, bullScore, bearScore);
     }
 }
