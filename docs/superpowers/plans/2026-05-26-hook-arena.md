@@ -589,8 +589,15 @@ import {ArenaHook} from "../src/ArenaHook.sol";
 import {ArenaToken} from "../src/ArenaToken.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 
+contract ArenaHookCreate2Deployer {
+    function deploy(bytes32 salt, IPoolManager poolManager) external returns (ArenaHook hook) {
+        hook = new ArenaHook{salt: salt}(poolManager);
+    }
+}
+
 contract DeployArena is Script {
     uint256 internal constant INITIAL_SUPPLY = 1_000_000 ether;
+    uint160 internal constant ARENA_HOOK_FLAGS = 0x05c0;
 
     function run() external {
         uint256 deployerKey = vm.envUint("PRIVATE_KEY");
@@ -601,7 +608,9 @@ contract DeployArena is Script {
 
         ArenaToken bull = new ArenaToken("Bull Arena", "BULL", deployer, INITIAL_SUPPLY);
         ArenaToken bear = new ArenaToken("Bear Arena", "BEAR", deployer, INITIAL_SUPPLY);
-        ArenaHook hook = new ArenaHook(IPoolManager(poolManager));
+        ArenaHookCreate2Deployer hookDeployer = new ArenaHookCreate2Deployer();
+        bytes32 salt = _findHookSalt(address(hookDeployer), IPoolManager(poolManager));
+        ArenaHook hook = hookDeployer.deploy(salt, IPoolManager(poolManager));
 
         vm.stopBroadcast();
 
@@ -613,8 +622,45 @@ contract DeployArena is Script {
         string memory output = vm.serializeUint(json, "chainId", block.chainid);
         vm.writeJson(output, "deployments/xlayer.json");
     }
+
+    function _findHookSalt(address create2Deployer, IPoolManager poolManager) internal pure returns (bytes32) {
+        bytes memory initCode =
+            abi.encodePacked(type(ArenaHook).creationCode, abi.encode(poolManager));
+        bytes32 initCodeHash = keccak256(initCode);
+
+        for (uint256 i = 0; i < 100_000; i++) {
+            bytes32 salt = bytes32(i);
+            address predicted = address(
+                uint160(
+                    uint256(
+                        keccak256(
+                            abi.encodePacked(bytes1(0xff), create2Deployer, salt, initCodeHash)
+                        )
+                    )
+                )
+            );
+
+            if (uint160(predicted) & 0x3fff == ARENA_HOOK_FLAGS) {
+                return salt;
+            }
+        }
+
+        revert("NO_VALID_HOOK_SALT");
+    }
 }
 ```
+
+The Hook constructor validates Uniswap v4 hook address permission bits. Plain `new ArenaHook(...)`
+will normally revert with `HookAddressNotValid`, so the deployment script must use CREATE2 salt
+mining and produce a hook address whose low 14 bits match `0x05c0`:
+
+- `AFTER_ADD_LIQUIDITY_FLAG`
+- `AFTER_REMOVE_LIQUIDITY_FLAG`
+- `BEFORE_SWAP_FLAG`
+- `AFTER_SWAP_FLAG`
+
+The arena pool must also be initialized with `LPFeeLibrary.DYNAMIC_FEE_FLAG`; otherwise v4 will ignore
+the fee override returned by `beforeSwap`.
 
 - [ ] **Step 2: Add README deployment draft**
 
