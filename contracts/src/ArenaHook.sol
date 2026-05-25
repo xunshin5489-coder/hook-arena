@@ -33,6 +33,7 @@ contract ArenaHook is ArenaHookScoringBase, IHooks {
 
     error InvalidFaction();
     error HookNotImplemented();
+    error NotPoolManager();
     error ZeroAmount();
 
     event SwapPowerUpdated(
@@ -42,7 +43,14 @@ contract ArenaHook is ArenaHookScoringBase, IHooks {
         PoolId indexed poolId, uint256 bullAmount, uint256 bearAmount, uint256 bullScore, uint256 bearScore
     );
 
-    constructor(IPoolManager manager) ArenaHookScoringBase(manager) {}
+    modifier onlyPoolManager() {
+        if (msg.sender != address(poolManager)) revert NotPoolManager();
+        _;
+    }
+
+    constructor(IPoolManager manager) ArenaHookScoringBase(manager) {
+        Hooks.validateHookPermissions(IHooks(address(this)), getHookPermissions());
+    }
 
     function getHookPermissions() public pure override returns (Hooks.Permissions memory) {
         return Hooks.Permissions({
@@ -63,18 +71,31 @@ contract ArenaHook is ArenaHookScoringBase, IHooks {
         });
     }
 
-    function beforeInitialize(address, PoolKey calldata, uint160) external pure override returns (bytes4) {
+    function beforeInitialize(address, PoolKey calldata, uint160)
+        external
+        view
+        override
+        onlyPoolManager
+        returns (bytes4)
+    {
         revert HookNotImplemented();
     }
 
-    function afterInitialize(address, PoolKey calldata, uint160, int24) external pure override returns (bytes4) {
+    function afterInitialize(address, PoolKey calldata, uint160, int24)
+        external
+        view
+        override
+        onlyPoolManager
+        returns (bytes4)
+    {
         revert HookNotImplemented();
     }
 
     function beforeAddLiquidity(address, PoolKey calldata, ModifyLiquidityParams calldata, bytes calldata)
         external
-        pure
+        view
         override
+        onlyPoolManager
         returns (bytes4)
     {
         revert HookNotImplemented();
@@ -87,8 +108,8 @@ contract ArenaHook is ArenaHookScoringBase, IHooks {
         BalanceDelta delta,
         BalanceDelta,
         bytes calldata
-    ) external override returns (bytes4, BalanceDelta) {
-        (uint128 bullAmount, uint128 bearAmount) = _positiveDeltaAmounts(delta);
+    ) external override onlyPoolManager returns (bytes4, BalanceDelta) {
+        (uint128 bullAmount, uint128 bearAmount) = _negativeDeltaAmounts(delta);
 
         if (bullAmount > 0 || bearAmount > 0) {
             _recordLpControl(key.toId(), bullAmount, bearAmount);
@@ -99,8 +120,9 @@ contract ArenaHook is ArenaHookScoringBase, IHooks {
 
     function beforeRemoveLiquidity(address, PoolKey calldata, ModifyLiquidityParams calldata, bytes calldata)
         external
-        pure
+        view
         override
+        onlyPoolManager
         returns (bytes4)
     {
         revert HookNotImplemented();
@@ -108,18 +130,12 @@ contract ArenaHook is ArenaHookScoringBase, IHooks {
 
     function afterRemoveLiquidity(
         address,
-        PoolKey calldata key,
+        PoolKey calldata,
         ModifyLiquidityParams calldata,
-        BalanceDelta delta,
+        BalanceDelta,
         BalanceDelta,
         bytes calldata
-    ) external override returns (bytes4, BalanceDelta) {
-        (uint128 bullAmount, uint128 bearAmount) = _positiveDeltaAmounts(delta);
-
-        if (bullAmount > 0 || bearAmount > 0) {
-            _recordLpControl(key.toId(), bullAmount, bearAmount);
-        }
-
+    ) external view override onlyPoolManager returns (bytes4, BalanceDelta) {
         return (IHooks.afterRemoveLiquidity.selector, BalanceDeltaLibrary.ZERO_DELTA);
     }
 
@@ -127,6 +143,7 @@ contract ArenaHook is ArenaHookScoringBase, IHooks {
         external
         view
         override
+        onlyPoolManager
         returns (bytes4, BeforeSwapDelta, uint24)
     {
         bool buyBull = _isBuyingToken0(params);
@@ -138,15 +155,16 @@ contract ArenaHook is ArenaHookScoringBase, IHooks {
     function afterSwap(address, PoolKey calldata key, SwapParams calldata, BalanceDelta delta, bytes calldata)
         external
         override
+        onlyPoolManager
         returns (bytes4, int128)
     {
         int128 amount0 = delta.amount0();
         int128 amount1 = delta.amount1();
 
         if (amount0 > 0) {
-            _recordSwapPower(key.toId(), ArenaTypes.Faction.Bull, uint128(amount0));
+            _recordSwapPower(key.toId(), ArenaTypes.Faction.Bull, _positiveAmount(amount0));
         } else if (amount1 > 0) {
-            _recordSwapPower(key.toId(), ArenaTypes.Faction.Bear, uint128(amount1));
+            _recordSwapPower(key.toId(), ArenaTypes.Faction.Bear, _positiveAmount(amount1));
         }
 
         return (IHooks.afterSwap.selector, 0);
@@ -154,8 +172,9 @@ contract ArenaHook is ArenaHookScoringBase, IHooks {
 
     function beforeDonate(address, PoolKey calldata, uint256, uint256, bytes calldata)
         external
-        pure
+        view
         override
+        onlyPoolManager
         returns (bytes4)
     {
         revert HookNotImplemented();
@@ -163,8 +182,9 @@ contract ArenaHook is ArenaHookScoringBase, IHooks {
 
     function afterDonate(address, PoolKey calldata, uint256, uint256, bytes calldata)
         external
-        pure
+        view
         override
+        onlyPoolManager
         returns (bytes4)
     {
         revert HookNotImplemented();
@@ -236,11 +256,19 @@ contract ArenaHook is ArenaHookScoringBase, IHooks {
         return params.zeroForOne == false;
     }
 
-    function _positiveDeltaAmounts(BalanceDelta delta) internal pure returns (uint128 bullAmount, uint128 bearAmount) {
+    function _negativeDeltaAmounts(BalanceDelta delta) internal pure returns (uint128 bullAmount, uint128 bearAmount) {
         int128 amount0 = delta.amount0();
         int128 amount1 = delta.amount1();
 
-        if (amount0 > 0) bullAmount = uint128(amount0);
-        if (amount1 > 0) bearAmount = uint128(amount1);
+        if (amount0 < 0) bullAmount = _absoluteNegativeAmount(amount0);
+        if (amount1 < 0) bearAmount = _absoluteNegativeAmount(amount1);
+    }
+
+    function _positiveAmount(int128 amount) internal pure returns (uint128) {
+        return uint128(uint256(int256(amount)));
+    }
+
+    function _absoluteNegativeAmount(int128 amount) internal pure returns (uint128) {
+        return uint128(uint256(-int256(amount)));
     }
 }
