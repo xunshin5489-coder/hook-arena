@@ -61,8 +61,9 @@ contract DeployArenaTest is Test {
         assertEq(uint160(address(hook)) & 0x3fff, deployArena.arenaHookFlags());
     }
 
-    function testDeploymentJsonPathDefaultsToLocalFile() public view {
-        assertEq(deployArena.deploymentJsonPath(), "deployments/xlayer.local.json");
+    function testDeploymentJsonPathUsesEnvOrLocalDefault() public view {
+        string memory defaultPath = "deployments/xlayer.local.json";
+        assertEq(deployArena.deploymentJsonPath(), vm.envOr("DEPLOYMENT_JSON_PATH", defaultPath));
     }
 
     function testWriteDeploymentJsonIncludesRequiredFields() public {

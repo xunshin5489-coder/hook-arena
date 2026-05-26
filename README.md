@@ -74,6 +74,46 @@ DEPLOYMENT_JSON_PATH=deployments/xlayer.json \
 
 The script deploys BULL, BEAR, and `ArenaHook`, then writes deployment JSON with `chainId`, `poolManager`, token addresses, hook address, hook salt, and hook flags.
 
+## X Layer Testnet Deployment
+
+Hook the Future does not currently provide official Uniswap v4 deployment addresses on X Layer testnet. For testnet judging and demo purposes, this repository includes `DeploySelfHostedTestnetArena`, which deploys a self-hosted Uniswap v4 `PoolManager`, test liquidity/swap routers, BULL, BEAR, and `ArenaHook` on X Layer testnet, then initializes the BULL/BEAR pool and sends real liquidity and swap transactions through the Hook.
+
+Run it with:
+
+```bash
+forge script contracts/script/DeploySelfHostedTestnetArena.s.sol:DeploySelfHostedTestnetArena \
+  --rpc-url "$XLAYER_RPC_URL" \
+  --broadcast
+```
+
+The current X Layer testnet deployment is recorded in `deployments/xlayer.json`:
+
+| Contract | Address |
+| --- | --- |
+| PoolManager | `0x14Caa0A37Ad5ccCcadB8b2708de7b776EB5ECB95` |
+| Modify Liquidity Router | `0x16C78F9BE6A3D5C7F0fEfaea1216d09af335E790` |
+| Swap Router | `0x1012a5AD809399a7905F2A46F5EC4b28D3138683` |
+| BULL | `0x615B375556f051e8Fa71Cc0F772B46fAC0C86037` |
+| BEAR | `0x8D8F06B369102444AEF188c6072c19054ffc80b8` |
+| ArenaHook | `0xeF8023e821cc8d46B10d91130F47FFa9f52805c0` |
+
+Pool ID:
+
+```text
+0x671cc46d13aaa177e445bd88f06d366bae9facb215dcb8edc2826c7e75d7ddbd
+```
+
+Verification transactions:
+
+| Action | Tx |
+| --- | --- |
+| Deploy Hook | `0x378c54fbf1de1202a118aaa1812510280a5c652d576044d87a96aa832d19fafa` |
+| Initialize Pool | `0xb3546ca6a7dbda3199df80cc6791b35a41cad0334f3413f07d7e11909a83f2e5` |
+| Add Liquidity | `0x0863ab8e7f47b155b7716981431e2250b0307d951dc60ce15a2118710ab69724` |
+| Swap | `0xd9c5c40144bc5bf491cf62bd53e4fafea846dfc27cb7868838a6831c30775f53` |
+
+After deployment, `ArenaHook.getScores(poolId)` returns non-zero BULL and BEAR scores and `ArenaHook.getLeader(poolId)` returns `1`, proving the liquidity and swap callbacks were triggered on X Layer testnet.
+
 ## Hook Address Mining
 
 Uniswap v4 decides which callbacks to invoke from the low 14 bits of the hook address. `ArenaHook` validates those bits in its constructor, so a plain `new ArenaHook(...)` deployment will usually revert with `HookAddressNotValid`.
