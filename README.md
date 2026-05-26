@@ -2,6 +2,10 @@
 
 Hook Arena is a competitive Uniswap v4 Hook for X Layer. The first arena is a BULL/BEAR pool where swaps and liquidity actions update faction scores, and the leading faction receives a directional fee advantage.
 
+## Pitch
+
+AMM pools are usually passive markets. Hook Arena makes a pool social and competitive. Every swap becomes a move in a faction battle, liquidity becomes arena control, and the leading faction receives a fee advantage through Uniswap v4 Hook logic.
+
 ## Contracts
 
 - `ArenaToken`: demo ERC20 used for the BULL and BEAR arena tokens.
