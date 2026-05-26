@@ -1,6 +1,7 @@
 import { Activity, Gauge, Shield, Swords, Waves } from 'lucide-react';
 import { useReadContract } from 'wagmi';
 import { arenaConfig, arenaHookAbi } from './arenaConfig';
+import { useArenaActions } from './hooks/useArena';
 
 type ScoreTuple = readonly [bigint, bigint];
 
@@ -30,6 +31,8 @@ function factionShare(score: bigint, total: bigint) {
 }
 
 export default function App() {
+  const actions = useArenaActions();
+
   const scores = useReadContract({
     address: arenaConfig.hookAddress,
     abi: arenaHookAbi,
@@ -146,17 +149,17 @@ export default function App() {
       </section>
 
       <section className="action-row" aria-label="Arena actions">
-        <button type="button">
+        <button type="button" onClick={() => void actions.approveBear()} disabled={actions.isPending}>
           <Activity size={18} />
-          Buy BULL
+          Prepare Buy BULL
         </button>
-        <button type="button">
+        <button type="button" onClick={() => void actions.approveBull()} disabled={actions.isPending}>
           <Activity size={18} />
-          Buy BEAR
+          Prepare Buy BEAR
         </button>
-        <button type="button">
+        <button type="button" onClick={() => void actions.approveBull()} disabled={actions.isPending}>
           <Gauge size={18} />
-          Add Liquidity
+          Prepare Liquidity
         </button>
       </section>
     </main>
