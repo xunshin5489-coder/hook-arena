@@ -11,7 +11,7 @@ const queryClient = new QueryClient();
 const wagmiConfig = createConfig({
   chains: [xLayer],
   transports: {
-    [xLayer.id]: http(import.meta.env.VITE_XLAYER_RPC_URL || 'https://rpc.xlayer.tech')
+    [xLayer.id]: http(import.meta.env.VITE_XLAYER_RPC_URL || xLayer.rpcUrls.default.http[0])
   }
 });
 

@@ -76,6 +76,28 @@ button {
   background: rgba(255, 252, 244, 0.7);
 }
 
+.icon-button {
+  width: 28px;
+  height: 28px;
+  border: 1px solid rgba(24, 23, 20, 0.16);
+  border-radius: 8px;
+  display: inline-grid;
+  place-items: center;
+  background: rgba(255, 252, 244, 0.9);
+  color: #181714;
+  cursor: pointer;
+}
+
+.spin {
+  animation: spin 900ms linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .command-deck {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(220px, 280px);
@@ -118,6 +140,54 @@ button {
 .leader-panel strong {
   font-size: 34px;
   line-height: 1;
+}
+
+.deployment-strip {
+  width: min(1180px, 100%);
+  margin: 0 auto 16px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.deployment-strip a {
+  min-width: 0;
+  min-height: 60px;
+  border: 1px solid rgba(24, 23, 20, 0.18);
+  border-radius: 8px;
+  padding: 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 8px;
+  align-items: center;
+  color: #181714;
+  background: rgba(255, 252, 244, 0.74);
+  text-decoration: none;
+  transition:
+    border-color 160ms ease,
+    transform 160ms ease;
+}
+
+.deployment-strip a:hover {
+  border-color: rgba(24, 23, 20, 0.44);
+  transform: translateY(-1px);
+}
+
+.deployment-strip span {
+  grid-column: 1 / -1;
+  color: #676155;
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.deployment-strip strong {
+  min-width: 0;
+  overflow: hidden;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 14px;
+  text-overflow: ellipsis;
 }
 
 .scoreboard {
@@ -288,7 +358,8 @@ dd {
   }
 
   .command-deck,
-  .scoreboard {
+  .scoreboard,
+  .deployment-strip {
     grid-template-columns: 1fr;
   }
 

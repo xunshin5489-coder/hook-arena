@@ -1,6 +1,6 @@
-import { Activity, Gauge, Shield, Swords, Waves } from 'lucide-react';
-import { useReadContract } from 'wagmi';
-import { arenaConfig, arenaHookAbi } from './arenaConfig';
+import { Activity, ExternalLink, Gauge, RefreshCw, Shield, Swords, Waves } from 'lucide-react';
+import { useBlockNumber, useReadContract } from 'wagmi';
+import { addresses, arenaConfig, arenaHookAbi, xLayer } from './arenaConfig';
 import { useArenaActions } from './hooks/useArena';
 
 type ScoreTuple = readonly [bigint, bigint];
@@ -15,8 +15,8 @@ function formatScore(value: bigint) {
 }
 
 function formatFee(value: unknown) {
-  if (typeof value !== 'number') return '0.00%';
-  return `${(value / 10_000).toFixed(2)}%`;
+  const fee = typeof value === 'bigint' ? Number(value) : typeof value === 'number' ? value : 0;
+  return `${(fee / 10_000).toFixed(2)}%`;
 }
 
 function leaderLabel(value: unknown) {
@@ -30,41 +30,71 @@ function factionShare(score: bigint, total: bigint) {
   return `${Math.min(100, Math.max(0, percent)).toFixed(1)}%`;
 }
 
+function compactAddress(value: string) {
+  return `${value.slice(0, 6)}...${value.slice(-4)}`;
+}
+
+function explorerAddressUrl(value: string) {
+  return `${arenaConfig.explorerUrl}/address/${value}`;
+}
+
 export default function App() {
   const actions = useArenaActions();
+  const blockNumber = useBlockNumber({ watch: true });
 
   const scores = useReadContract({
     address: arenaConfig.hookAddress,
     abi: arenaHookAbi,
     functionName: 'getScores',
-    args: [arenaConfig.poolId]
+    args: [arenaConfig.poolId],
+    query: {
+      refetchInterval: 5_000
+    }
   });
 
   const leader = useReadContract({
     address: arenaConfig.hookAddress,
     abi: arenaHookAbi,
     functionName: 'getLeader',
-    args: [arenaConfig.poolId]
+    args: [arenaConfig.poolId],
+    query: {
+      refetchInterval: 5_000
+    }
   });
 
   const bullFee = useReadContract({
     address: arenaConfig.hookAddress,
     abi: arenaHookAbi,
     functionName: 'getCurrentFeeForDirection',
-    args: [arenaConfig.poolId, true]
+    args: [arenaConfig.poolId, true],
+    query: {
+      refetchInterval: 5_000
+    }
   });
 
   const bearFee = useReadContract({
     address: arenaConfig.hookAddress,
     abi: arenaHookAbi,
     functionName: 'getCurrentFeeForDirection',
-    args: [arenaConfig.poolId, false]
+    args: [arenaConfig.poolId, false],
+    query: {
+      refetchInterval: 5_000
+    }
   });
 
   const [bullScore, bearScore] = (scores.data as ScoreTuple | undefined) ?? [0n, 0n];
   const totalScore = bullScore + bearScore;
   const activeLeader = leaderLabel(leader.data);
   const dataStatus = scores.isPending ? 'SYNCING' : scores.isError ? 'OFFLINE' : 'LIVE';
+  const isRefetching = scores.isRefetching || leader.isRefetching || bullFee.isRefetching || bearFee.isRefetching;
+
+  function refreshArena() {
+    void scores.refetch();
+    void leader.refetch();
+    void bullFee.refetch();
+    void bearFee.refetch();
+    void blockNumber.refetch();
+  }
 
   return (
     <main className="arena-shell">
@@ -75,8 +105,12 @@ export default function App() {
         </div>
         <div className="status-line">
           <span>{dataStatus}</span>
-          <span>X Layer</span>
+          <span>{xLayer.name}</span>
+          <span>Block {blockNumber.data?.toString() ?? '...'}</span>
           <span>v4 Dynamic Fee</span>
+          <button type="button" className="icon-button" onClick={refreshArena} aria-label="Refresh arena state">
+            <RefreshCw size={14} className={isRefetching ? 'spin' : undefined} />
+          </button>
         </div>
       </section>
 
@@ -91,6 +125,29 @@ export default function App() {
           <strong>{activeLeader}</strong>
           <small>Fee edge follows the winning side</small>
         </div>
+      </section>
+
+      <section className="deployment-strip" aria-label="Deployment addresses">
+        <a href={explorerAddressUrl(arenaConfig.hookAddress)} target="_blank" rel="noreferrer">
+          <span>Hook</span>
+          <strong>{compactAddress(arenaConfig.hookAddress)}</strong>
+          <ExternalLink size={14} />
+        </a>
+        <a href={explorerAddressUrl(arenaConfig.poolManager)} target="_blank" rel="noreferrer">
+          <span>PoolManager</span>
+          <strong>{compactAddress(arenaConfig.poolManager)}</strong>
+          <ExternalLink size={14} />
+        </a>
+        <a href={explorerAddressUrl(addresses.bull)} target="_blank" rel="noreferrer">
+          <span>BULL</span>
+          <strong>{compactAddress(addresses.bull)}</strong>
+          <ExternalLink size={14} />
+        </a>
+        <a href={explorerAddressUrl(addresses.bear)} target="_blank" rel="noreferrer">
+          <span>BEAR</span>
+          <strong>{compactAddress(addresses.bear)}</strong>
+          <ExternalLink size={14} />
+        </a>
       </section>
 
       <section className="scoreboard" aria-label="Faction scoreboard">
